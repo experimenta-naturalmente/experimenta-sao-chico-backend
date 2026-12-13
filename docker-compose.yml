@@ -65,6 +65,12 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS}
       REQUIRE_AUTH: ${REQUIRE_AUTH}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-https://api.experimentasaochico.com.br}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-Turismo Rural}
+      PASSWORD_RESET_TTL_MINUTES: ${PASSWORD_RESET_TTL_MINUTES:-15}
     volumes:
       # Arquivo criado à mão no VPS, na mesma pasta do docker-compose.yml. Nunca vai para o Git.
       - type: bind

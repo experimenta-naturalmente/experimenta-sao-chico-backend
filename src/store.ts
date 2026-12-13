@@ -100,14 +100,39 @@ export interface MapContext {
   baseUrl: string;
 }
 
-export async function loadContext(baseUrl: string): Promise<MapContext> {
+const CONTEXT_CACHE_TTL_MS = 60_000;
+let cachedCategories: Map<string, Category> | null = null;
+let cachedTagsByName: Map<string, Doc> | null = null;
+let cacheExpiresAt = 0;
+let cacheInFlight: Promise<void> | null = null;
+
+async function refreshSharedCache(): Promise<void> {
   const [categories, tags] = await Promise.all([
     loadCategories(),
     listDocs(COLLECTIONS.tags),
   ]);
+  cachedCategories = categories;
+  cachedTagsByName = new Map(tags.map((t) => [normalizeName(t.data.name), t]));
+  cacheExpiresAt = Date.now() + CONTEXT_CACHE_TTL_MS;
+}
+
+async function ensureSharedCache(): Promise<void> {
+  if (cachedCategories && cachedTagsByName && Date.now() < cacheExpiresAt) {
+    return;
+  }
+  if (!cacheInFlight) {
+    cacheInFlight = refreshSharedCache().finally(() => {
+      cacheInFlight = null;
+    });
+  }
+  await cacheInFlight;
+}
+
+export async function loadContext(baseUrl: string): Promise<MapContext> {
+  await ensureSharedCache();
   return {
-    categories,
-    tagsByName: new Map(tags.map((t) => [normalizeName(t.data.name), t])),
+    categories: cachedCategories!,
+    tagsByName: cachedTagsByName!,
     baseUrl: baseUrl.replace(/\/+$/, ''),
   };
 }

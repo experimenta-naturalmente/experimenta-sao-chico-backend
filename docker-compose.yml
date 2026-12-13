@@ -6,6 +6,13 @@
 #   console.minio (opcional)         -> 127.0.0.1:9011   (painel MinIO)
 #   experimentasaochico.com.br (web) -> 127.0.0.1:8082
 # 9000 e 9001 ficam com o MinIO do Pró-Mata. 3000 fica com o backend dele.
+#
+# IMPORTANTE: o Traefik do VPS só lê rotas por labels Docker
+# (providers.docker=true, exposedbydefault=false, sem provider de arquivo).
+# Sem as labels abaixo ele não conhece estes hosts e responde com o
+# "TRAEFIK DEFAULT CERT" (autoassinado) -> HandshakeException no app.
+# Todos os routers/services usam o prefixo "experimenta-" para não colidir
+# com os nomes usados pelo Pró-Mata.
 services:
   minio:
     image: minio/minio:latest
@@ -19,6 +26,20 @@ services:
     ports:
       - "127.0.0.1:9010:9000"
       - "127.0.0.1:9011:9001"
+    labels:
+      - "traefik.enable=true"
+      # S3 / imagens públicas
+      - "traefik.http.routers.experimenta-minio.rule=Host(`minio.experimentasaochico.com.br`)"
+      - "traefik.http.routers.experimenta-minio.entrypoints=websecure"
+      - "traefik.http.routers.experimenta-minio.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.experimenta-minio.service=experimenta-minio"
+      - "traefik.http.services.experimenta-minio.loadbalancer.server.port=9000"
+      # Painel do MinIO (opcional)
+      - "traefik.http.routers.experimenta-minio-console.rule=Host(`console.minio.experimentasaochico.com.br`)"
+      - "traefik.http.routers.experimenta-minio-console.entrypoints=websecure"
+      - "traefik.http.routers.experimenta-minio-console.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.experimenta-minio-console.service=experimenta-minio-console"
+      - "traefik.http.services.experimenta-minio-console.loadbalancer.server.port=9001"
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 30s
@@ -59,12 +80,24 @@ services:
       REQUIRE_AUTH: ${REQUIRE_AUTH}
     ports:
       - "127.0.0.1:8080:3000"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.experimenta-api.rule=Host(`api.experimentasaochico.com.br`)"
+      - "traefik.http.routers.experimenta-api.entrypoints=websecure"
+      - "traefik.http.routers.experimenta-api.tls.certresolver=letsencrypt"
+      - "traefik.http.services.experimenta-api.loadbalancer.server.port=3000"
 
   web:
     image: ${IMAGE_WEB}
     restart: unless-stopped
     ports:
       - "127.0.0.1:8082:80"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.experimenta-web.rule=Host(`experimentasaochico.com.br`)"
+      - "traefik.http.routers.experimenta-web.entrypoints=websecure"
+      - "traefik.http.routers.experimenta-web.tls.certresolver=letsencrypt"
+      - "traefik.http.services.experimenta-web.loadbalancer.server.port=80"
 
 volumes:
   minio-data:

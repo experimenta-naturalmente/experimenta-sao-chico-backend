@@ -72,4 +72,8 @@ jobs:
             cd ${{ secrets.VPS_APP_DIR }}
             docker compose pull
             docker compose up -d
-            docker image prune -f
+            # Limpa SÓ as imagens antigas do Experimenta (api/web) que ficaram sem tag.
+            # Nada de "docker image prune": ele vale para o servidor inteiro (Pró-Mata incluso).
+            docker images --filter "dangling=true" --format '{{.Repository}} {{.ID}}' \
+              | awk '$1 ~ /\/experimenta-saochico-(api|web)$/ {print $2}' \
+              | sort -u | xargs -r docker rmi || true

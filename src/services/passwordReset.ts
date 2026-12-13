@@ -35,23 +35,48 @@ export async function requestPasswordReset(emailRaw: string): Promise<{
   try {
     await auth.getUserByEmail(email);
     userExists = true;
-  } catch {
+    console.log('[password-reset] Usuário encontrado no Firebase Auth', {
+      email,
+    });
+  } catch (err) {
     userExists = false;
+    console.error('[password-reset] Usuário não encontrado ou erro no Auth', {
+      email,
+      error: err instanceof Error ? err.message : err,
+    });
   }
 
   if (userExists) {
-    const code = generateCode();
-    const expiresAt = Date.now() + env.passwordResetTtlMinutes * 60 * 1000;
+    try {
+      const code = generateCode();
+      const expiresAt = Date.now() + env.passwordResetTtlMinutes * 60 * 1000;
 
-    await db.collection(COLLECTION).doc(email).set({
-      email,
-      codeHash: hashCode(code),
-      expiresAt,
-      attempts: 0,
-      createdAt: Date.now(),
-    });
+      await db.collection(COLLECTION).doc(email).set({
+        email,
+        codeHash: hashCode(code),
+        expiresAt,
+        attempts: 0,
+        createdAt: Date.now(),
+      });
+      console.log('[password-reset] Código gerado e salvo no Firestore', {
+        email,
+        expiresAt,
+      });
 
-    await sendPasswordResetCode(email, code);
+      await sendPasswordResetCode(email, code);
+    } catch (err) {
+      console.error('[password-reset] Falha ao gerar/enviar código', {
+        email,
+        error: err instanceof Error ? err.message : err,
+        stack: err instanceof Error ? err.stack : undefined,
+      });
+      throw err;
+    }
+  } else {
+    console.log(
+      '[password-reset] E-mail sem conta Auth; não envia código (resposta genérica)',
+      { email },
+    );
   }
 
   // Resposta genérica para não revelar se o e-mail existe.

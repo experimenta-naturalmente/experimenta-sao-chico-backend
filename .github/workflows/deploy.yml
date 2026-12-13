@@ -53,13 +53,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Copiar docker-compose.yml para o VPS
+      - name: Copiar docker-compose.yml e garage.toml para o VPS
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          source: docker-compose.yml
+          source: docker-compose.yml,garage.toml
           target: ${{ secrets.VPS_APP_DIR }}
 
       - name: Pull & up
@@ -71,9 +71,28 @@ jobs:
           script: |
             set -e
             cd ${{ secrets.VPS_APP_DIR }}
-            # API + MinIO primeiro: é o que o app mobile usa. Se falhar, o job falha (set -e).
-            docker compose pull minio minio-init api
-            docker compose up -d minio minio-init api
+            touch .env
+            [ -z "$(tail -c1 .env)" ] || echo >> .env
+            # Segredos do Garage: gerados aqui no VPS na primeira vez e nunca sobrescritos.
+            rnd() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+            grep -q '^GARAGE_RPC_SECRET=' .env || echo "GARAGE_RPC_SECRET=$(rnd 32)" >> .env
+            grep -q '^GARAGE_ACCESS_KEY=' .env || echo "GARAGE_ACCESS_KEY=GK$(rnd 12)" >> .env
+            grep -q '^GARAGE_SECRET_KEY=' .env || echo "GARAGE_SECRET_KEY=$(rnd 32)" >> .env
+            BUCKET=$(grep '^MINIO_BUCKET=' .env | tail -n1 | cut -d= -f2- | tr -d '"\r')
+            [ -n "$BUCKET" ] || { echo "MINIO_BUCKET não definido no .env"; exit 1; }
+
+            # Garage + API: é o que o app mobile usa. Se falhar, o job falha (set -e).
+            # --remove-orphans só afeta este projeto (remove minio/minio-init antigos dele).
+            docker compose pull garage api
+            docker compose up -d --remove-orphans garage api
+
+            # Publica o bucket pelo endpoint web do Garage em minio.experimentasaochico.com.br.
+            G="docker compose exec -T garage /garage"
+            for i in $(seq 1 30); do $G bucket info "$BUCKET" >/dev/null 2>&1 && break; sleep 2; done
+            $G bucket website --allow "$BUCKET"
+            $G bucket info minio.experimentasaochico.com.br >/dev/null 2>&1 \
+              || $G bucket alias "$BUCKET" minio.experimentasaochico.com.br
+
             # O site (experimentasaochico.com.br) roda na Vercel; o serviço "web" não sobe aqui.
             docker compose ps
             # Limpa SÓ as imagens antigas do Experimenta (api/web) que ficaram sem tag.

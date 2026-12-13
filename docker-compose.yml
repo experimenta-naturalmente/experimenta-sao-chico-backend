@@ -1,81 +1,63 @@
-# Stack de produção: MinIO + API + Web.
-# Os serviços ficam expostos só em 127.0.0.1. O Traefik que já está no VPS
-# (portas 80 e 443) publica os subdomínios com TLS apontando para estas portas:
-#   api.experimentasaochico.com.br   -> 127.0.0.1:8080
-#   minio.experimentasaochico.com.br -> 127.0.0.1:9010   (S3 / imagens)
-#   console.minio (opcional)         -> 127.0.0.1:9011   (painel MinIO)
+# Stack de produção: Garage (S3) + API + Web.
+# O Traefik que já está no VPS (portas 80 e 443) publica os subdomínios com TLS:
+#   api.experimentasaochico.com.br   -> api:3000
+#   minio.experimentasaochico.com.br -> garage:3902 (endpoint web, só leitura das imagens)
 #   experimentasaochico.com.br (web) -> está na Vercel, não neste VPS.
 #   O serviço "web" abaixo não é publicado pelo Traefik nem subido no deploy.
-# 9000 e 9001 ficam com o MinIO do Pró-Mata. 3000 fica com o backend dele.
+# O nome "minio." no subdomínio ficou só para não mexer no DNS: por trás é Garage.
+# 9000 e 9001 ficam com o MinIO do Pró-Mata. 3000 (no host) fica com o backend dele.
+# O Garage NÃO publica nenhuma porta no host: só a rede interna e o Traefik o acessam.
 #
 # IMPORTANTE: o Traefik do VPS só lê rotas por labels Docker
 # (providers.docker=true, exposedbydefault=false, sem provider de arquivo).
 # Sem as labels abaixo ele não conhece estes hosts e responde com o
 # "TRAEFIK DEFAULT CERT" (autoassinado) -> HandshakeException no app.
-# Todos os routers/services usam o prefixo "experimenta-" para não colidir
-# com os nomes usados pelo Pró-Mata.
+# Todos os routers/services/middlewares usam o prefixo "experimenta-" para não
+# colidir com os nomes usados pelo Pró-Mata.
 services:
-  minio:
-    image: minio/minio:latest
+  garage:
+    # A MinIO apagou minio/minio e minio/mc do Docker Hub (set/2026). Garage é o substituto.
+    image: dxflrs/garage:v2.6.0
     restart: unless-stopped
-    command: server /data --console-address ":9001"
+    # --single-node: cria o layout de nó único sozinho.
+    # --default-bucket: cria a chave S3 (GARAGE_DEFAULT_ACCESS/SECRET_KEY) e o bucket
+    # (GARAGE_DEFAULT_BUCKET) com leitura/escrita para essa chave. Idempotente.
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET}
+      GARAGE_DEFAULT_ACCESS_KEY: ${GARAGE_ACCESS_KEY}
+      GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_SECRET_KEY}
+      GARAGE_DEFAULT_BUCKET: ${MINIO_BUCKET}
     volumes:
-      - minio-data:/data
-    ports:
-      - "127.0.0.1:9010:9000"
-      - "127.0.0.1:9011:9001"
+      - ./garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
     labels:
       - "traefik.enable=true"
-      # S3 / imagens públicas
-      - "traefik.http.routers.experimenta-minio.rule=Host(`minio.experimentasaochico.com.br`)"
-      - "traefik.http.routers.experimenta-minio.entrypoints=websecure"
-      - "traefik.http.routers.experimenta-minio.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.experimenta-minio.service=experimenta-minio"
-      - "traefik.http.services.experimenta-minio.loadbalancer.server.port=9000"
-      # Painel do MinIO (opcional)
-      - "traefik.http.routers.experimenta-minio-console.rule=Host(`console.minio.experimentasaochico.com.br`)"
-      - "traefik.http.routers.experimenta-minio-console.entrypoints=websecure"
-      - "traefik.http.routers.experimenta-minio-console.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.experimenta-minio-console.service=experimenta-minio-console"
-      - "traefik.http.services.experimenta-minio-console.loadbalancer.server.port=9001"
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      - minio
-    entrypoint: >
-      /bin/sh -c "
-      until mc alias set local http://minio:9000 $MINIO_ROOT_USER $MINIO_ROOT_PASSWORD; do sleep 2; done;
-      mc mb -p local/$MINIO_BUCKET || true;
-      mc anonymous set download local/$MINIO_BUCKET || true;
-      echo 'MinIO bucket pronto';
-      "
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-      MINIO_BUCKET: ${MINIO_BUCKET}
+      # Imagens públicas. O backend gera URLs https://minio.../<bucket>/<key>; o Garage web
+      # escolhe o bucket pelo Host, então tiramos o "/<bucket>" do caminho aqui.
+      - "traefik.http.routers.experimenta-storage.rule=Host(`minio.experimentasaochico.com.br`)"
+      - "traefik.http.routers.experimenta-storage.entrypoints=websecure"
+      - "traefik.http.routers.experimenta-storage.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.experimenta-storage.middlewares=experimenta-storage-strip"
+      - "traefik.http.middlewares.experimenta-storage-strip.stripprefix.prefixes=/${MINIO_BUCKET}"
+      - "traefik.http.routers.experimenta-storage.service=experimenta-storage"
+      - "traefik.http.services.experimenta-storage.loadbalancer.server.port=3902"
 
   api:
     image: ${IMAGE_API}
     restart: unless-stopped
     depends_on:
-      - minio
+      - garage
     environment:
       PORT: "3000"
       FIREBASE_SERVICE_ACCOUNT: ${FIREBASE_SERVICE_ACCOUNT}
-      MINIO_ENDPOINT: http://minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      # Nomes MINIO_* mantidos para não mudar o código; o destino agora é o Garage.
+      MINIO_ENDPOINT: http://garage:3900
+      MINIO_ACCESS_KEY: ${GARAGE_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${GARAGE_SECRET_KEY}
       MINIO_BUCKET: ${MINIO_BUCKET}
-      MINIO_REGION: ${MINIO_REGION}
+      MINIO_REGION: garage
       MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL}
       CORS_ORIGINS: ${CORS_ORIGINS}
       REQUIRE_AUTH: ${REQUIRE_AUTH}
@@ -95,4 +77,5 @@ services:
       - "127.0.0.1:8082:80"
 
 volumes:
-  minio-data:
+  garage-meta:
+  garage-data:

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import authRoutes from './auth.routes';
 import categoryRoutes from './category.routes';
 import tagRoutes from './tag.routes';
 import spotRoutes from './spot.routes';
@@ -12,6 +13,7 @@ const router = Router();
 
 router.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
+router.use(authRoutes);
 router.use(categoryRoutes);
 router.use(tagRoutes);
 router.use(spotRoutes);

@@ -30,4 +30,12 @@ export const env = {
   // URL pública da API (ex.: https://api.experimentasaochico.com.br). Se vazia,
   // é deduzida do request (respeitando X-Forwarded-Proto da reverse proxy).
   publicApiUrl: (process.env.PUBLIC_API_URL ?? '').replace(/\/+$/, ''),
+  smtp: {
+    host: process.env.SMTP_HOST ?? 'smtp.gmail.com',
+    port: Number(process.env.SMTP_PORT ?? 465),
+    user: process.env.SMTP_USER ?? process.env.SMTP_GMAIL_USER ?? '',
+    pass: process.env.SMTP_PASS ?? process.env.SMTP_GMAIL_APP_PASSWORD ?? '',
+    fromName: process.env.SMTP_FROM_NAME ?? 'Turismo Rural',
+  },
+  passwordResetTtlMinutes: Number(process.env.PASSWORD_RESET_TTL_MINUTES ?? 15),
 };

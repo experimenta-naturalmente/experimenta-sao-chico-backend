@@ -1,21 +1,29 @@
 import { Router } from 'express';
 import { db } from '../config/firebase';
-import { requireAuth } from '../middlewares/auth';
+import { AuthedRequest, requireAuth } from '../middlewares/auth';
 import { HttpError } from '../middlewares/errorHandler';
-import { toSpot } from '../mappers';
+import { experienceCategory, toSpot } from '../mappers';
 import { normalizeExperienceRegistration } from '../normalizers';
+import { COLLECTIONS, isEventCategory, listDocs, numericId } from '../store';
+import { requestContext } from './context';
 
 const router = Router();
 
 router.get('/spot', async (req, res, next) => {
   try {
     const { profileId } = req.query;
-    let query: FirebaseFirestore.Query = db.collection('spots');
-    if (profileId !== undefined) {
-      query = query.where('profileId', '==', Number(profileId));
-    }
-    const snap = await query.get();
-    res.json(snap.docs.map((d) => toSpot(d.data())));
+    const [ctx, experiences] = await Promise.all([
+      requestContext(req),
+      listDocs(COLLECTIONS.experiences),
+    ]);
+    const spots = experiences
+      .filter((e) => !isEventCategory(experienceCategory(e, ctx)))
+      .filter(
+        (e) =>
+          profileId === undefined ||
+          numericId(String(e.data.ownerId ?? '')) === Number(profileId),
+      );
+    res.json(spots.map((s) => toSpot(s, ctx)));
   } catch (e) {
     next(e);
   }
@@ -24,25 +32,26 @@ router.get('/spot', async (req, res, next) => {
 router.get('/spot/:id', async (req, res, next) => {
   try {
     const id = Number(req.params.id);
-    const snap = await db
-      .collection('spots')
-      .where('id', '==', id)
-      .limit(1)
-      .get();
-    if (snap.empty) {
+    const [ctx, experiences] = await Promise.all([
+      requestContext(req),
+      listDocs(COLLECTIONS.experiences),
+    ]);
+    const spot = experiences.find((e) => numericId(e.docId) === id);
+    if (!spot) {
       throw new HttpError(404, 'Spot não encontrado.');
     }
-    res.json(toSpot(snap.docs[0].data()));
+    res.json(toSpot(spot, ctx));
   } catch (e) {
     next(e);
   }
 });
 
-router.post('/spot', requireAuth, async (req, res, next) => {
+router.post('/spot', requireAuth, async (req: AuthedRequest, res, next) => {
   try {
-    const spot = normalizeExperienceRegistration(req.body, 'spot');
-    await db.collection('spots').doc(String(spot.id)).set(spot);
-    res.status(201).json(toSpot(spot));
+    const ctx = await requestContext(req);
+    const data = normalizeExperienceRegistration(req.body, 'spot', ctx, req.uid);
+    const ref = await db.collection(COLLECTIONS.experiences).add(data);
+    res.status(201).json(toSpot({ docId: ref.id, data }, ctx));
   } catch (e) {
     next(e);
   }

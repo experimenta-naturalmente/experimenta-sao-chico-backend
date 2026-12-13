@@ -1,13 +1,15 @@
 import { Router } from 'express';
-import { db } from '../config/firebase';
 import { toTag } from '../mappers';
+import { COLLECTIONS, listDocs } from '../store';
+import { requestContext } from './context';
 
 const router = Router();
 
-router.get('/tag', async (_req, res, next) => {
+router.get('/tag', async (req, res, next) => {
   try {
-    const snap = await db.collection('tags').get();
-    res.json(snap.docs.map((d) => toTag(d.data())));
+    const ctx = await requestContext(req);
+    const tags = await listDocs(COLLECTIONS.tags);
+    res.json(tags.map((t) => toTag(t, ctx)));
   } catch (e) {
     next(e);
   }

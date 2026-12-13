@@ -27,4 +27,7 @@ export const env = {
     .map((o) => o.trim())
     .filter(Boolean),
   requireAuth: (process.env.REQUIRE_AUTH ?? 'false').toLowerCase() === 'true',
+  // URL pública da API (ex.: https://api.experimentasaochico.com.br). Se vazia,
+  // é deduzida do request (respeitando X-Forwarded-Proto da reverse proxy).
+  publicApiUrl: (process.env.PUBLIC_API_URL ?? '').replace(/\/+$/, ''),
 };

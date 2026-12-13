@@ -1,7 +1,9 @@
 // Converte o payload de cadastro enviado pelo app (ExperienceRegistration.toJson)
-// no documento normalizado que gravamos no Firestore.
+// no documento da coleção `experiences`, no mesmo formato dos já existentes.
 
-type AnyMap = Record<string, unknown>;
+import { admin } from './config/firebase';
+import { HttpError } from './middlewares/errorHandler';
+import { AnyMap, MapContext, normalizeName } from './store';
 
 function asString(v: unknown, fallback = ''): string {
   return v === null || v === undefined ? fallback : String(v);
@@ -12,29 +14,32 @@ function asInt(v: unknown, fallback = 0): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
-function normalizeCategory(v: unknown): { categoryId: number; name: string } {
+function resolveCategoryDocId(v: unknown, ctx: MapContext): string {
   const c = (v as AnyMap) ?? {};
-  return { categoryId: asInt(c.categoryId), name: asString(c.name) };
-}
-
-function normalizeTags(body: AnyMap): unknown[] {
-  const selected = Array.isArray(body.selectedTags) ? body.selectedTags : [];
-  if (selected.length > 0) return selected;
-  return Array.isArray(body.tags) ? body.tags : [];
-}
-
-function normalizeAttachments(body: AnyMap): { attachmentId: number; url: string }[] {
-  const raw = Array.isArray(body.attachments) ? body.attachments : [];
-  return raw.map((item, index) => {
-    if (typeof item === 'string') {
-      return { attachmentId: index + 1, url: item };
+  const categoryId = asInt(c.categoryId, -1);
+  const name = normalizeName(c.name);
+  for (const category of ctx.categories.values()) {
+    if (category.categoryId === categoryId || normalizeName(category.name) === name) {
+      return category.docId;
     }
-    const obj = item as AnyMap;
-    return {
-      attachmentId: asInt(obj.attachmentId ?? index + 1),
-      url: asString(obj.url),
-    };
-  });
+  }
+  throw new HttpError(400, 'Categoria inválida.');
+}
+
+function normalizeTags(body: AnyMap): string[] {
+  const selected = Array.isArray(body.selectedTags) ? body.selectedTags : [];
+  const raw = selected.length > 0 ? selected : Array.isArray(body.tags) ? body.tags : [];
+  return raw
+    .map((t) => (typeof t === 'string' ? t : asString((t as AnyMap)?.name)))
+    .filter((name) => name.length > 0);
+}
+
+function normalizeAttachments(body: AnyMap): { type: string; url: string }[] {
+  const raw = Array.isArray(body.attachments) ? body.attachments : [];
+  return raw
+    .map((item) => (typeof item === 'string' ? item : asString((item as AnyMap)?.url)))
+    .filter((url) => url.length > 0)
+    .map((url) => ({ type: 'image', url }));
 }
 
 function normalizeAddress(body: AnyMap): {
@@ -61,20 +66,21 @@ function normalizeAddress(body: AnyMap): {
 export function normalizeExperienceRegistration(
   body: AnyMap,
   kind: 'spot' | 'event',
-) {
-  const id = Date.now();
-  const base = {
-    id,
+  ctx: MapContext,
+  ownerId?: string,
+): AnyMap {
+  const base: AnyMap = {
     cnpj: asString(body.cnpj),
     name: asString(body.name ?? body.fantasyName),
     email: asString(body.email),
     phone: asString(body.phone),
     description: asString(body.description),
     address: normalizeAddress(body),
-    category: normalizeCategory(body.category),
+    categoryId: resolveCategoryDocId(body.category, ctx),
     tags: normalizeTags(body),
     attachments: normalizeAttachments(body),
-    profileId: asInt(body.profileId, 1),
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    ...(ownerId ? { ownerId } : {}),
   };
 
   if (kind === 'event') {
@@ -86,8 +92,8 @@ export function normalizeExperienceRegistration(
     };
   }
 
-  const openingHours = Array.isArray(body.openingHours)
-    ? body.openingHours
-    : [];
+  const openingHours = (Array.isArray(body.openingHours) ? body.openingHours : []).map(
+    (o) => ({ ...(o as AnyMap), isWorkingDay: true }),
+  );
   return { ...base, openingHours };
 }

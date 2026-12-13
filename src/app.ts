@@ -6,6 +6,7 @@ import { errorHandler, notFound } from './middlewares/errorHandler';
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', true);
 
   const allowAll = env.corsOrigins.includes('*');
   app.use(

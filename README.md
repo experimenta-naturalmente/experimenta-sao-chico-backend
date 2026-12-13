@@ -32,12 +32,13 @@ Backend em Node.js + Express + TypeScript que serve os dados do app (Firestore) 
 - `GET /route`, `GET /route/:id`
 - `GET /users/:id`
 - `POST /upload` (multipart, campo `file`, protegido) -> `{ "url": "..." }`
+- `GET /image/experiences/:docId/:index`
 
 As rotas de escrita exigem `Authorization: Bearer <Firebase ID token>` quando `REQUIRE_AUTH=true`.
 
 ## Coleções esperadas no Firestore
 
-`categories`, `tags`, `spots`, `events`, `routes`, `users`. Os documentos seguem o mesmo formato retornado pelos endpoints (ver `src/mappers.ts`). O banco já é populado externamente (sem seed).
+`experienceCategories`, `tags`, `experiences`, `routes`, `users`, com IDs de documento gerados pelo Firestore. A API converte esses IDs em inteiros estáveis (`numericId` em `src/store.ts`) e separa spots de eventos pela categoria `Evento` (ver `src/mappers.ts`). Imagens salvas como data URI (base64) são servidas em `GET /image/experiences/:docId/:index`. O banco já é populado externamente (sem seed).
 
 ## Docker
 

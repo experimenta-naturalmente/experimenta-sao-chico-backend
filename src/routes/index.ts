@@ -6,6 +6,7 @@ import eventRoutes from './event.routes';
 import routeRoutes from './route.routes';
 import userRoutes from './user.routes';
 import uploadRoutes from './upload.routes';
+import imageRoutes from './image.routes';
 
 const router = Router();
 
@@ -18,5 +19,6 @@ router.use(eventRoutes);
 router.use(routeRoutes);
 router.use(userRoutes);
 router.use(uploadRoutes);
+router.use(imageRoutes);
 
 export default router;

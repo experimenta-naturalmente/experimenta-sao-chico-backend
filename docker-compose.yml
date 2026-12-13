@@ -64,6 +64,7 @@ services:
       MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL}
       CORS_ORIGINS: ${CORS_ORIGINS}
       REQUIRE_AUTH: ${REQUIRE_AUTH}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-https://api.experimentasaochico.com.br}
     volumes:
       # Arquivo criado à mão no VPS, na mesma pasta do docker-compose.yml. Nunca vai para o Git.
       - type: bind

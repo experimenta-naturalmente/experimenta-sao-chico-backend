@@ -1,13 +1,14 @@
 import { Router } from 'express';
-import { db } from '../config/firebase';
 import { toCategory, toTag } from '../mappers';
+import { COLLECTIONS, listDocs } from '../store';
+import { requestContext } from './context';
 
 const router = Router();
 
-router.get('/category', async (_req, res, next) => {
+router.get('/category', async (req, res, next) => {
   try {
-    const snap = await db.collection('categories').get();
-    res.json(snap.docs.map((d) => toCategory(d.data())));
+    const ctx = await requestContext(req);
+    res.json([...ctx.categories.values()].map(toCategory));
   } catch (e) {
     next(e);
   }
@@ -16,9 +17,9 @@ router.get('/category', async (_req, res, next) => {
 router.get('/category/:id/tags', async (req, res, next) => {
   try {
     const categoryId = Number(req.params.id);
-    const snap = await db.collection('tags').get();
-    const tags = snap.docs
-      .map((d) => toTag(d.data()))
+    const ctx = await requestContext(req);
+    const tags = (await listDocs(COLLECTIONS.tags))
+      .map((t) => toTag(t, ctx))
       .filter((t) => t.categories.some((c) => c.categoryId === categoryId));
     res.json(tags);
   } catch (e) {

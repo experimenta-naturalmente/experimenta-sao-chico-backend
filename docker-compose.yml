@@ -51,7 +51,10 @@ services:
       - garage
     environment:
       PORT: "3000"
-      FIREBASE_SERVICE_ACCOUNT: ${FIREBASE_SERVICE_ACCOUNT}
+      # Credencial do Firebase lida de ARQUIVO (o painel da Hostinger limita valores a 256
+      # caracteres). Deixe FIREBASE_SERVICE_ACCOUNT fora do .env: se tiver valor, ele tem prioridade.
+      FIREBASE_SERVICE_ACCOUNT: ${FIREBASE_SERVICE_ACCOUNT:-}
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-service-account.json
       # Nomes MINIO_* mantidos para não mudar o código; o destino agora é o Garage.
       MINIO_ENDPOINT: http://garage:3900
       MINIO_ACCESS_KEY: ${GARAGE_ACCESS_KEY}
@@ -61,6 +64,14 @@ services:
       MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL}
       CORS_ORIGINS: ${CORS_ORIGINS}
       REQUIRE_AUTH: ${REQUIRE_AUTH}
+    volumes:
+      # Arquivo criado à mão no VPS, na mesma pasta do docker-compose.yml. Nunca vai para o Git.
+      - type: bind
+        source: ./firebase-service-account.json
+        target: /run/secrets/firebase-service-account.json
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "127.0.0.1:8080:3000"
     labels:

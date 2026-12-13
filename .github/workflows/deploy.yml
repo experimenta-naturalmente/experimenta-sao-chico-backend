@@ -74,12 +74,7 @@ jobs:
             # API + MinIO primeiro: é o que o app mobile usa. Se falhar, o job falha (set -e).
             docker compose pull minio minio-init api
             docker compose up -d minio minio-init api
-            # Web (Flutter) é opcional: se a imagem não existir/for privada, só avisa.
-            if docker compose pull web; then
-              docker compose up -d web
-            else
-              echo "::warning::Imagem web indisponível no GHCR; web não foi atualizada."
-            fi
+            # O site (experimentasaochico.com.br) roda na Vercel; o serviço "web" não sobe aqui.
             docker compose ps
             # Limpa SÓ as imagens antigas do Experimenta (api/web) que ficaram sem tag.
             # Nada de "docker image prune": ele vale para o servidor inteiro (Pró-Mata incluso).

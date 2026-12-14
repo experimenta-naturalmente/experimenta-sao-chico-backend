@@ -3,6 +3,8 @@
 // para que os mappers continuem gerando exatamente o JSON que o app espera.
 
 import crypto from 'crypto';
+import { QueryResultRow } from 'pg';
+import { HttpError } from '../middlewares/errorHandler';
 import { AnyMap, Category, Doc, numericId } from '../store';
 import { query } from './pool';
 
@@ -177,33 +179,155 @@ export interface NewExperience {
 }
 
 export async function insertExperience(exp: NewExperience): Promise<Doc> {
+  return createExperienceDoc({ ...exp });
+}
+
+// Escrita no formato de documento do Firestore (usado pelo painel web e pelo
+// cadastro do app). Campos conhecidos vão para colunas; o resto, para `extra`.
+
+type FieldKind = 'text' | 'textOrNull' | 'jsonArray' | 'jsonObject' | 'jsonOrNull' | 'tags' | 'bool';
+type FieldSpec = Record<string, [column: string, kind: FieldKind]>;
+
+const READ_ONLY_FIELDS = new Set(['id', 'createdAt', 'updatedAt']);
+
+const EXPERIENCE_FIELDS: FieldSpec = {
+  categoryId: ['category_id', 'textOrNull'],
+  ownerId: ['owner_id', 'textOrNull'],
+  name: ['name', 'text'],
+  cnpj: ['cnpj', 'text'],
+  email: ['email', 'text'],
+  phone: ['phone', 'text'],
+  description: ['description', 'text'],
+  address: ['address', 'jsonObject'],
+  attachments: ['attachments', 'jsonArray'],
+  openingHours: ['opening_hours', 'jsonArray'],
+  socialNetworks: ['social_networks', 'jsonObject'],
+  tags: ['tags', 'tags'],
+  details: ['details', 'textOrNull'],
+  eventDetails: ['details', 'textOrNull'],
+  eventStart: ['event_start', 'textOrNull'],
+  eventEnd: ['event_end', 'textOrNull'],
+  googlePlaceId: ['google_place_id', 'textOrNull'],
+  location: ['location', 'jsonOrNull'],
+};
+
+const ROUTE_FIELDS: FieldSpec = {
+  ownerId: ['owner_id', 'textOrNull'],
+  name: ['name', 'text'],
+  description: ['description', 'text'],
+  isLoop: ['is_loop', 'bool'],
+  experienceList: ['experience_list', 'jsonArray'],
+  openingHours: ['opening_hours', 'jsonArray'],
+};
+
+function toColumnValue(field: string, value: unknown, kind: FieldKind): unknown {
+  const isEmpty = value === null || value === undefined;
+  switch (kind) {
+    case 'text':
+      return isEmpty ? '' : String(value);
+    case 'textOrNull':
+      return isEmpty ? null : String(value);
+    case 'bool':
+      return value === true;
+    case 'tags':
+      if (isEmpty) return [];
+      if (!Array.isArray(value)) throw new HttpError(400, `"${field}" deve ser uma lista.`);
+      return value
+        .map((t) => (typeof t === 'string' ? t : String((t as AnyMap | null)?.name ?? '')))
+        .filter((t) => t.length > 0);
+    case 'jsonArray':
+      if (isEmpty) return '[]';
+      if (!Array.isArray(value)) throw new HttpError(400, `"${field}" deve ser uma lista.`);
+      return JSON.stringify(value);
+    case 'jsonObject':
+      if (isEmpty) return '{}';
+      if (typeof value !== 'object' || Array.isArray(value)) {
+        throw new HttpError(400, `"${field}" deve ser um objeto.`);
+      }
+      return JSON.stringify(value);
+    case 'jsonOrNull':
+      return isEmpty ? null : JSON.stringify(value);
+  }
+}
+
+function splitFields(fields: AnyMap, spec: FieldSpec) {
+  const columns = new Map<string, unknown>();
+  const extra: AnyMap = {};
+  for (const [field, value] of Object.entries(fields)) {
+    if (value === undefined || READ_ONLY_FIELDS.has(field)) continue;
+    const target = spec[field];
+    if (target) {
+      columns.set(target[0], toColumnValue(field, value, target[1]));
+    } else {
+      extra[field] = value;
+    }
+  }
+  return { columns, extra };
+}
+
+async function insertDoc<R extends QueryResultRow>(
+  table: string,
+  returning: string,
+  fields: AnyMap,
+  spec: FieldSpec,
+): Promise<R> {
   const id = newDocId();
-  const rows = await query<ExperienceRow>(
-    `INSERT INTO experiences (id, numeric_id, category_id, owner_id, name, cnpj,
-       email, phone, description, address, attachments, opening_hours, tags,
-       details, event_start, event_end)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-     RETURNING ${EXPERIENCE_COLUMNS}`,
-    [
-      id,
-      numericId(id),
-      exp.categoryId,
-      exp.ownerId ?? null,
-      exp.name,
-      exp.cnpj,
-      exp.email,
-      exp.phone,
-      exp.description,
-      JSON.stringify(exp.address),
-      JSON.stringify(exp.attachments),
-      JSON.stringify(exp.openingHours),
-      exp.tags,
-      exp.details ?? null,
-      exp.eventStart ?? null,
-      exp.eventEnd ?? null,
-    ],
+  const { columns, extra } = splitFields(fields, spec);
+  const names = ['id', 'numeric_id', 'extra', ...columns.keys()];
+  const values = [id, numericId(id), JSON.stringify(extra), ...columns.values()];
+  const placeholders = values.map((_, i) => `$${i + 1}`);
+  const rows = await query<R>(
+    `INSERT INTO ${table} (${names.join(', ')}) VALUES (${placeholders.join(', ')})
+     RETURNING ${returning}`,
+    values,
   );
-  return experienceToDoc(rows[0]);
+  return rows[0];
+}
+
+async function updateDoc<R extends QueryResultRow>(
+  table: string,
+  returning: string,
+  docId: string,
+  fields: AnyMap,
+  spec: FieldSpec,
+): Promise<R | undefined> {
+  const { columns, extra } = splitFields(fields, spec);
+  const values: unknown[] = [docId, JSON.stringify(extra)];
+  const sets = ['extra = extra || $2::jsonb', 'updated_at = now()'];
+  for (const [column, value] of columns) {
+    values.push(value);
+    sets.push(`${column} = $${values.length}`);
+  }
+  const rows = await query<R>(
+    `UPDATE ${table} SET ${sets.join(', ')} WHERE id = $1 RETURNING ${returning}`,
+    values,
+  );
+  return rows[0];
+}
+
+export async function createExperienceDoc(fields: AnyMap): Promise<Doc> {
+  const row = await insertDoc<ExperienceRow>('experiences', EXPERIENCE_COLUMNS, fields, EXPERIENCE_FIELDS);
+  return experienceToDoc(row);
+}
+
+export async function updateExperienceDoc(docId: string, fields: AnyMap): Promise<Doc | undefined> {
+  const row = await updateDoc<ExperienceRow>(
+    'experiences', EXPERIENCE_COLUMNS, docId, fields, EXPERIENCE_FIELDS,
+  );
+  return row ? experienceToDoc(row) : undefined;
+}
+
+export async function deleteExperienceDoc(docId: string): Promise<boolean> {
+  const rows = await query('DELETE FROM experiences WHERE id = $1 RETURNING id', [docId]);
+  return rows.length > 0;
+}
+
+export async function listExperiencesByOwner(ownerId: string): Promise<Doc[]> {
+  const rows = await query<ExperienceRow>(
+    `SELECT ${EXPERIENCE_COLUMNS} FROM experiences WHERE owner_id = $1 ORDER BY created_at, id`,
+    [ownerId],
+  );
+  return rows.map(experienceToDoc);
 }
 
 export async function setExperiencePlaceId(
@@ -248,4 +372,18 @@ export async function getRouteByNumericId(id: number): Promise<Doc | undefined> 
     [id],
   );
   return rows[0] ? routeToDoc(rows[0]) : undefined;
+}
+
+export async function createRouteDoc(fields: AnyMap): Promise<Doc> {
+  return routeToDoc(await insertDoc<RouteRow>('routes', ROUTE_COLUMNS, fields, ROUTE_FIELDS));
+}
+
+export async function updateRouteDoc(docId: string, fields: AnyMap): Promise<Doc | undefined> {
+  const row = await updateDoc<RouteRow>('routes', ROUTE_COLUMNS, docId, fields, ROUTE_FIELDS);
+  return row ? routeToDoc(row) : undefined;
+}
+
+export async function deleteRouteDoc(docId: string): Promise<boolean> {
+  const rows = await query('DELETE FROM routes WHERE id = $1 RETURNING id', [docId]);
+  return rows.length > 0;
 }

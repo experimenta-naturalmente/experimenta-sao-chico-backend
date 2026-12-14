@@ -15,7 +15,8 @@ export function createApp() {
     }),
   );
 
-  app.use(express.json({ limit: '2mb' }));
+  // O painel web envia as imagens das experiências em base64 dentro do JSON.
+  app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: true }));
 
   app.use('/', routes);

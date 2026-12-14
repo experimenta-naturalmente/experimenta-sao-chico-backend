@@ -9,14 +9,17 @@ export interface UserRow {
   cpf: string;
   phone: string;
   has_profile_image: boolean;
+  is_admin: boolean;
   favorite_experience_ids: number[];
   last_location: AnyMap | null;
   created_at: Date;
 }
 
+// isAdmin veio do Firestore e fica em `extra`; só é alterado direto no banco.
 const USER_COLUMNS = `uid, numeric_id, name, email, cpf, phone,
-  profile_image IS NOT NULL AS has_profile_image, favorite_experience_ids,
-  last_location, created_at`;
+  profile_image IS NOT NULL AS has_profile_image,
+  COALESCE(extra->>'isAdmin', '') IN ('true', '1') AS is_admin,
+  favorite_experience_ids, last_location, created_at`;
 
 export async function getUser(uid: string): Promise<UserRow | undefined> {
   const rows = await query<UserRow>(

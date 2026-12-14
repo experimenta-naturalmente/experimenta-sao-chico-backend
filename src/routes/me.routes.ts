@@ -1,4 +1,5 @@
 import express, { Router } from 'express';
+import { listExperiencesByOwner } from '../db/content';
 import {
   addFavorite,
   getProfileImage,
@@ -13,6 +14,7 @@ import { AuthedRequest, requireUser } from '../middlewares/auth';
 import { HttpError } from '../middlewares/errorHandler';
 import { toProfile } from '../mappers';
 import { AnyMap } from '../store';
+import { toRawDoc } from './manage.routes';
 
 const router = Router();
 
@@ -87,6 +89,15 @@ router.put(
     }
   },
 );
+
+// Experiências do usuário logado, no formato de documento usado pelo painel web.
+router.get('/me/experiences', async (req: AuthedRequest, res, next) => {
+  try {
+    res.json((await listExperiencesByOwner(req.uid!)).map(toRawDoc));
+  } catch (e) {
+    next(e);
+  }
+});
 
 router.get('/me/favorites', async (req: AuthedRequest, res, next) => {
   try {

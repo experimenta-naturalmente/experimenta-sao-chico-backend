@@ -206,6 +206,7 @@ export function toProfile(user: UserRow) {
     ...toUser(user),
     uid: user.uid,
     name: user.name,
+    isAdmin: user.is_admin,
     hasProfileImage: user.has_profile_image,
     favoriteExperienceIds: user.favorite_experience_ids,
     lastLocation: user.last_location,

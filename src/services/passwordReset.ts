@@ -1,10 +1,15 @@
 import crypto from 'crypto';
-import { auth, db } from '../config/firebase';
+import { auth } from '../config/firebase';
 import { env } from '../config/env';
+import {
+  deletePasswordResetCode,
+  getPasswordResetCode,
+  incrementPasswordResetAttempts,
+  savePasswordResetCode,
+} from '../db/users';
 import { HttpError } from '../middlewares/errorHandler';
 import { sendPasswordResetCode } from './email';
 
-const COLLECTION = 'passwordResetCodes';
 const MAX_ATTEMPTS = 5;
 
 function normalizeEmail(email: string): string {
@@ -49,16 +54,12 @@ export async function requestPasswordReset(emailRaw: string): Promise<{
   if (userExists) {
     try {
       const code = generateCode();
-      const expiresAt = Date.now() + env.passwordResetTtlMinutes * 60 * 1000;
+      const expiresAt = new Date(
+        Date.now() + env.passwordResetTtlMinutes * 60 * 1000,
+      );
 
-      await db.collection(COLLECTION).doc(email).set({
-        email,
-        codeHash: hashCode(code),
-        expiresAt,
-        attempts: 0,
-        createdAt: Date.now(),
-      });
-      console.log('[password-reset] Código gerado e salvo no Firestore', {
+      await savePasswordResetCode(email, hashCode(code), expiresAt);
+      console.log('[password-reset] Código gerado e salvo', {
         email,
         expiresAt,
       });
@@ -86,34 +87,27 @@ export async function requestPasswordReset(emailRaw: string): Promise<{
   };
 }
 
-async function loadValidResetDoc(email: string, code: string) {
-  const ref = db.collection(COLLECTION).doc(email);
-  const snap = await ref.get();
+async function assertValidResetCode(email: string, code: string): Promise<void> {
+  const saved = await getPasswordResetCode(email);
 
-  if (!snap.exists) {
+  if (!saved) {
     throw new HttpError(400, 'Código inválido ou expirado.');
   }
 
-  const data = snap.data() ?? {};
-  const expiresAt = Number(data.expiresAt ?? 0);
-  const attempts = Number(data.attempts ?? 0);
-
-  if (!expiresAt || Date.now() > expiresAt) {
-    await ref.delete();
+  if (Date.now() > saved.expiresAt.getTime()) {
+    await deletePasswordResetCode(email);
     throw new HttpError(400, 'Código inválido ou expirado.');
   }
 
-  if (attempts >= MAX_ATTEMPTS) {
-    await ref.delete();
+  if (saved.attempts >= MAX_ATTEMPTS) {
+    await deletePasswordResetCode(email);
     throw new HttpError(429, 'Muitas tentativas. Solicite um novo código.');
   }
 
-  if (data.codeHash !== hashCode(code)) {
-    await ref.update({ attempts: attempts + 1 });
+  if (saved.codeHash !== hashCode(code)) {
+    await incrementPasswordResetAttempts(email);
     throw new HttpError(400, 'Código inválido.');
   }
-
-  return ref;
 }
 
 export async function verifyResetCode(
@@ -130,7 +124,7 @@ export async function verifyResetCode(
     throw new HttpError(400, 'Informe o código de 6 dígitos.');
   }
 
-  await loadValidResetDoc(email, code);
+  await assertValidResetCode(email, code);
   return { valid: true };
 }
 
@@ -153,18 +147,18 @@ export async function resetPasswordWithCode(
     throw new HttpError(400, 'A senha deve ter pelo menos 6 caracteres.');
   }
 
-  const ref = await loadValidResetDoc(email, code);
+  await assertValidResetCode(email, code);
 
   let user;
   try {
     user = await auth.getUserByEmail(email);
   } catch {
-    await ref.delete();
+    await deletePasswordResetCode(email);
     throw new HttpError(404, 'Usuário não encontrado.');
   }
 
   await auth.updateUser(user.uid, { password });
-  await ref.delete();
+  await deletePasswordResetCode(email);
 
   return { message: 'Senha alterada com sucesso.' };
 }

@@ -30,6 +30,6 @@ if (admin.apps.length === 0) {
   admin.initializeApp({ credential: buildCredential() });
 }
 
-export const db = admin.firestore();
+// Só o Auth é usado pela API. O Firestore é lido apenas pelo seed inicial.
 export const auth = admin.auth();
 export { admin };

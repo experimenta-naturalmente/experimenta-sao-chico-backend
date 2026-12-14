@@ -1,6 +1,7 @@
 import { Router } from 'express';
+import { getExperience } from '../db/content';
 import { HttpError } from '../middlewares/errorHandler';
-import { AnyMap, COLLECTIONS, getDoc } from '../store';
+import { AnyMap } from '../store';
 
 const router = Router();
 
@@ -8,7 +9,7 @@ const DATA_URI = /^data:([^;,]+)?(;base64)?,(.*)$/s;
 
 router.get('/image/experiences/:docId/:index', async (req, res, next) => {
   try {
-    const exp = await getDoc(COLLECTIONS.experiences, req.params.docId);
+    const exp = await getExperience(req.params.docId);
     const attachments = Array.isArray(exp?.data.attachments)
       ? exp.data.attachments
       : [];

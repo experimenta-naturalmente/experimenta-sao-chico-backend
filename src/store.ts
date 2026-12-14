@@ -1,10 +1,11 @@
-// Leitura das coleções reais do Firestore (IDs de documento em texto) e
-// conversão para IDs numéricos estáveis, que é o que o app Flutter espera.
+// Tipos e helpers compartilhados. Os IDs de documento vieram do Firestore (texto)
+// e são convertidos para IDs numéricos estáveis, que é o que o app Flutter espera.
 
-import { db } from './config/firebase';
+import { listCategories, listTags } from './db/content';
 
 export type AnyMap = Record<string, unknown>;
 
+// Nomes das coleções no Firestore, usados pelo seed e nas URLs de imagem.
 export const COLLECTIONS = {
   categories: 'experienceCategories',
   tags: 'tags',
@@ -44,7 +45,7 @@ export function normalizeName(v: unknown): string {
     .toLowerCase();
 }
 
-// Referências podem vir como DocumentReference, string com o ID/caminho ou mapa.
+// Referências podem vir como string com o ID/caminho ou como mapa.
 export function refId(v: unknown): string {
   if (!v) return '';
   if (typeof v === 'string') return v.split('/').pop() ?? '';
@@ -52,41 +53,6 @@ export function refId(v: unknown): string {
   if (typeof obj.id === 'string') return obj.id;
   if (typeof obj.categoryId === 'string') return obj.categoryId;
   return '';
-}
-
-export async function listDocs(collection: string): Promise<Doc[]> {
-  const snap = await db.collection(collection).get();
-  return snap.docs.map((d) => ({ docId: d.id, data: d.data() }));
-}
-
-export async function findByNumericId(
-  collection: string,
-  id: number,
-): Promise<Doc | undefined> {
-  const docs = await listDocs(collection);
-  return docs.find((d) => numericId(d.docId) === id);
-}
-
-export async function getDoc(
-  collection: string,
-  docId: string,
-): Promise<Doc | undefined> {
-  const snap = await db.collection(collection).doc(docId).get();
-  return snap.exists ? { docId: snap.id, data: snap.data() ?? {} } : undefined;
-}
-
-export async function loadCategories(): Promise<Map<string, Category>> {
-  const docs = await listDocs(COLLECTIONS.categories);
-  return new Map(
-    docs.map((d) => [
-      d.docId,
-      {
-        docId: d.docId,
-        categoryId: numericId(d.docId),
-        name: String(d.data.name ?? ''),
-      },
-    ]),
-  );
 }
 
 export function isEventCategory(category: Category | undefined): boolean {
@@ -100,39 +66,11 @@ export interface MapContext {
   baseUrl: string;
 }
 
-const CONTEXT_CACHE_TTL_MS = 60_000;
-let cachedCategories: Map<string, Category> | null = null;
-let cachedTagsByName: Map<string, Doc> | null = null;
-let cacheExpiresAt = 0;
-let cacheInFlight: Promise<void> | null = null;
-
-async function refreshSharedCache(): Promise<void> {
-  const [categories, tags] = await Promise.all([
-    loadCategories(),
-    listDocs(COLLECTIONS.tags),
-  ]);
-  cachedCategories = categories;
-  cachedTagsByName = new Map(tags.map((t) => [normalizeName(t.data.name), t]));
-  cacheExpiresAt = Date.now() + CONTEXT_CACHE_TTL_MS;
-}
-
-async function ensureSharedCache(): Promise<void> {
-  if (cachedCategories && cachedTagsByName && Date.now() < cacheExpiresAt) {
-    return;
-  }
-  if (!cacheInFlight) {
-    cacheInFlight = refreshSharedCache().finally(() => {
-      cacheInFlight = null;
-    });
-  }
-  await cacheInFlight;
-}
-
 export async function loadContext(baseUrl: string): Promise<MapContext> {
-  await ensureSharedCache();
+  const [categories, tags] = await Promise.all([listCategories(), listTags()]);
   return {
-    categories: cachedCategories!,
-    tagsByName: cachedTagsByName!,
+    categories: new Map(categories.map((c) => [c.docId, c])),
+    tagsByName: new Map(tags.map((t) => [normalizeName(t.data.name), t])),
     baseUrl: baseUrl.replace(/\/+$/, ''),
   };
 }

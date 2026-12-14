@@ -1,5 +1,6 @@
-// Conversores de documentos do Firestore para o JSON exato que o app Flutter espera.
+// Conversores dos registros do banco para o JSON exato que o app Flutter espera.
 
+import { UserRow } from './db/users';
 import {
   AnyMap,
   Category,
@@ -189,13 +190,24 @@ export function toRoute(route: Doc, experiences: Doc[], ctx: MapContext) {
   };
 }
 
-export function toUser(user: Doc) {
-  const data = user.data;
+export function toUser(user: UserRow) {
   return {
-    id: numericId(user.docId),
-    username: asString(data.name ?? data.username),
-    email: asString(data.email),
-    cpf: asString(data.cpf),
-    phone: asString(data.phone),
+    id: user.numeric_id,
+    username: user.name,
+    email: user.email,
+    cpf: user.cpf,
+    phone: user.phone,
+  };
+}
+
+// Perfil completo do usuário logado (GET /me).
+export function toProfile(user: UserRow) {
+  return {
+    ...toUser(user),
+    uid: user.uid,
+    name: user.name,
+    hasProfileImage: user.has_profile_image,
+    favoriteExperienceIds: user.favorite_experience_ids,
+    lastLocation: user.last_location,
   };
 }

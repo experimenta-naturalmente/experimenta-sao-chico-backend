@@ -41,6 +41,35 @@ Preencha `.env` (ver `deploy.env.example`): imagens do GHCR, credenciais MinIO, 
 
 O `docker-compose.yml` é enviado automaticamente pelo workflow de deploy para `VPS_APP_DIR` (ex.: `/opt/experimenta`).
 
+### Postgres e cópia inicial do Firestore
+
+Os dados ficam num Postgres (`postgres:17-alpine`, volume `postgres-data`) que não publica porta no host. A senha (`POSTGRES_PASSWORD`) é gerada pelo deploy no `.env` do VPS na primeira vez.
+
+A cada deploy, o serviço `db-seed` roda antes da API:
+
+1. Cria/atualiza as tabelas (idempotente).
+2. Se o banco **nunca foi populado** (tabela `seed_state` vazia), lê `experienceCategories`, `tags`, `experiences`, `routes` e `users` do Firestore e grava tudo numa única transação. Se algo falhar, nada fica pela metade.
+3. Nos deploys seguintes, vê que já foi populado e sai sem fazer nada.
+
+A API só sobe depois que o `db-seed` termina com sucesso. Se a cota do Firestore estiver estourada no primeiro deploy, o deploy falha e basta rodar de novo depois.
+
+O `firebase-service-account.json` continua necessário: o seed usa para ler o Firestore e a API usa para o Firebase Auth (login e troca de senha).
+
+Comandos úteis no VPS:
+
+```bash
+docker compose logs db-seed                      # resultado da cópia
+docker compose exec postgres psql -U experimenta  # console SQL
+docker compose exec postgres psql -U experimenta -c "SELECT * FROM seed_state"
+
+# Backup
+docker compose exec -T postgres pg_dump -U experimenta experimenta > backup.sql
+
+# Copiar o Firestore de novo, APAGANDO o conteúdo atual do Postgres
+# (perde favoritos, perfis e experiências criados depois da migração):
+docker compose run --rm db-seed node dist/scripts/seedFromFirestore.js --force
+```
+
 ### Imagens no GHCR
 
 Deixe os pacotes `experimenta-saochico-api` e `experimenta-saochico-web` **públicos** (GitHub > Packages > Package settings > Change visibility) OU faça login do Docker no GHCR dentro do VPS:
@@ -72,7 +101,7 @@ No repo **mobile** (`mobile-experimenta-naturalmente`):
 ## 5. Fluxo de deploy
 
 1. Push na `main` do repo mobile -> `build-web.yml` builda e publica `experimenta-saochico-web:latest` no GHCR.
-2. Push na `main` do repo backend -> `deploy.yml` builda/publica `experimenta-saochico-api:latest`, copia o `docker-compose.yml` para o VPS e roda `docker compose pull && docker compose up -d`.
+2. Push na `main` do repo backend -> `deploy.yml` builda/publica `experimenta-saochico-api:latest`, copia o `docker-compose.yml` para o VPS e roda `docker compose pull && docker compose up -d` (Postgres, `db-seed`, Garage e API, nessa ordem).
 3. A reverse proxy do host serve os subdomínios com TLS.
 
 ## 6. Validação pós-deploy

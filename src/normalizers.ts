@@ -1,7 +1,7 @@
 // Converte o payload de cadastro enviado pelo app (ExperienceRegistration.toJson)
-// no documento da coleção `experiences`, no mesmo formato dos já existentes.
+// no registro da tabela `experiences`, no mesmo formato dos já existentes.
 
-import { admin } from './config/firebase';
+import { NewExperience } from './db/content';
 import { HttpError } from './middlewares/errorHandler';
 import { AnyMap, MapContext, normalizeName } from './store';
 
@@ -68,8 +68,8 @@ export function normalizeExperienceRegistration(
   kind: 'spot' | 'event',
   ctx: MapContext,
   ownerId?: string,
-): AnyMap {
-  const base: AnyMap = {
+): NewExperience {
+  const base: NewExperience = {
     cnpj: asString(body.cnpj),
     name: asString(body.name ?? body.fantasyName),
     email: asString(body.email),
@@ -79,8 +79,8 @@ export function normalizeExperienceRegistration(
     categoryId: resolveCategoryDocId(body.category, ctx),
     tags: normalizeTags(body),
     attachments: normalizeAttachments(body),
-    createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    ...(ownerId ? { ownerId } : {}),
+    openingHours: [],
+    ownerId,
   };
 
   if (kind === 'event') {

@@ -78,13 +78,20 @@ jobs:
             grep -q '^GARAGE_RPC_SECRET=' .env || echo "GARAGE_RPC_SECRET=$(rnd 32)" >> .env
             grep -q '^GARAGE_ACCESS_KEY=' .env || echo "GARAGE_ACCESS_KEY=GK$(rnd 12)" >> .env
             grep -q '^GARAGE_SECRET_KEY=' .env || echo "GARAGE_SECRET_KEY=$(rnd 32)" >> .env
+            # Senha do Postgres: mesma regra. Trocar depois de criado o volume exige ALTER USER.
+            grep -q '^POSTGRES_PASSWORD=' .env || echo "POSTGRES_PASSWORD=$(rnd 24)" >> .env
             BUCKET=$(grep '^MINIO_BUCKET=' .env | tail -n1 | cut -d= -f2- | tr -d '"\r')
             [ -n "$BUCKET" ] || { echo "MINIO_BUCKET não definido no .env"; exit 1; }
 
-            # Garage + API: é o que o app mobile usa. Se falhar, o job falha (set -e).
+            # Postgres + seed + Garage + API: é o que o app mobile usa. Se falhar, o job falha (set -e).
+            # A API só sobe depois que o db-seed termina com sucesso (copia o Firestore no 1º boot).
             # --remove-orphans só afeta este projeto (remove minio/minio-init antigos dele).
-            docker compose pull garage api
-            docker compose up -d --remove-orphans garage api
+            docker compose pull postgres garage api db-seed
+            if ! docker compose up -d --remove-orphans postgres garage db-seed api; then
+              docker compose logs --no-color --tail 100 db-seed || true
+              exit 1
+            fi
+            docker compose logs --no-color --tail 20 db-seed
 
             # Publica o bucket pelo endpoint web do Garage em minio.experimentasaochico.com.br.
             G="docker compose exec -T garage /garage"

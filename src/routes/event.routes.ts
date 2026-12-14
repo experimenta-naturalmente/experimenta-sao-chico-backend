@@ -1,10 +1,10 @@
 import { Router } from 'express';
-import { db } from '../config/firebase';
+import { getExperienceByNumericId, insertExperience, listExperiences } from '../db/content';
 import { AuthedRequest, requireAuth } from '../middlewares/auth';
 import { HttpError } from '../middlewares/errorHandler';
 import { experienceCategory, toEvent } from '../mappers';
 import { normalizeExperienceRegistration } from '../normalizers';
-import { COLLECTIONS, isEventCategory, listDocs, numericId } from '../store';
+import { isEventCategory } from '../store';
 import { getPlaceInfo, getPlaceInfos } from '../services/places';
 import { requestContext } from './context';
 
@@ -14,7 +14,7 @@ router.get('/event', async (req, res, next) => {
   try {
     const [ctx, experiences] = await Promise.all([
       requestContext(req),
-      listDocs(COLLECTIONS.experiences),
+      listExperiences(),
     ]);
     const events = experiences.filter((e) =>
       isEventCategory(experienceCategory(e, ctx)),
@@ -28,16 +28,11 @@ router.get('/event', async (req, res, next) => {
 
 router.get('/event/:id', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    const [ctx, experiences] = await Promise.all([
+    const [ctx, event] = await Promise.all([
       requestContext(req),
-      listDocs(COLLECTIONS.experiences),
+      getExperienceByNumericId(Number(req.params.id)),
     ]);
-    const event = experiences.find(
-      (e) =>
-        numericId(e.docId) === id && isEventCategory(experienceCategory(e, ctx)),
-    );
-    if (!event) {
+    if (!event || !isEventCategory(experienceCategory(event, ctx))) {
       throw new HttpError(404, 'Evento não encontrado.');
     }
     res.json(toEvent(event, ctx, await getPlaceInfo(event)));
@@ -49,9 +44,10 @@ router.get('/event/:id', async (req, res, next) => {
 router.post('/event', requireAuth, async (req: AuthedRequest, res, next) => {
   try {
     const ctx = await requestContext(req);
-    const data = normalizeExperienceRegistration(req.body, 'event', ctx, req.uid);
-    const ref = await db.collection(COLLECTIONS.experiences).add(data);
-    res.status(201).json(toEvent({ docId: ref.id, data }, ctx));
+    const doc = await insertExperience(
+      normalizeExperienceRegistration(req.body, 'event', ctx, req.uid),
+    );
+    res.status(201).json(toEvent(doc, ctx));
   } catch (e) {
     next(e);
   }

@@ -1,4 +1,6 @@
-# Stack de produção: Garage (S3) + API + Web.
+# Stack de produção: Postgres + Garage (S3) + API + Web.
+# O Postgres não publica porta no host. Para acessar: docker compose exec postgres psql -U experimenta
+# No primeiro boot, o serviço db-seed copia o Firestore para o Postgres (uma vez só).
 # O Traefik que já está no VPS (portas 80 e 443) publica os subdomínios com TLS:
 #   api.experimentasaochico.com.br   -> api:3000
 #   minio.experimentasaochico.com.br -> garage:3902 (endpoint web, só leitura das imagens)
@@ -44,15 +46,65 @@ services:
       - "traefik.http.routers.experimenta-storage.service=experimenta-storage"
       - "traefik.http.services.experimenta-storage.loadbalancer.server.port=3902"
 
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-experimenta}
+      POSTGRES_USER: ${POSTGRES_USER:-experimenta}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD não definido no .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Roda uma vez a cada deploy e sai. Cria as tabelas e, se o banco nunca foi
+  # populado (tabela seed_state vazia), copia o Firestore numa única transação.
+  # Se falhar (ex.: cota do Firestore estourada), a API não sobe e o deploy falha.
+  db-seed:
+    image: ${IMAGE_API}
+    restart: "no"
+    command: ["node", "dist/scripts/seedFromFirestore.js"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-experimenta}
+      PGUSER: ${POSTGRES_USER:-experimenta}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      FIREBASE_SERVICE_ACCOUNT: ${FIREBASE_SERVICE_ACCOUNT:-}
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-service-account.json
+    volumes:
+      - type: bind
+        source: ./firebase-service-account.json
+        target: /run/secrets/firebase-service-account.json
+        read_only: true
+        bind:
+          create_host_path: false
+
   api:
     image: ${IMAGE_API}
     restart: unless-stopped
     depends_on:
-      - garage
+      garage:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      db-seed:
+        condition: service_completed_successfully
     environment:
       PORT: "3000"
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-experimenta}
+      PGUSER: ${POSTGRES_USER:-experimenta}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
       # Credencial do Firebase lida de ARQUIVO (o painel da Hostinger limita valores a 256
       # caracteres). Deixe FIREBASE_SERVICE_ACCOUNT fora do .env: se tiver valor, ele tem prioridade.
+      # A API usa só o Firebase Auth; o Firestore é lido apenas pelo db-seed.
       FIREBASE_SERVICE_ACCOUNT: ${FIREBASE_SERVICE_ACCOUNT:-}
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-service-account.json
       # Nomes MINIO_* mantidos para não mudar o código; o destino agora é o Garage.
@@ -98,3 +150,4 @@ services:
 volumes:
   garage-meta:
   garage-data:
+  postgres-data:

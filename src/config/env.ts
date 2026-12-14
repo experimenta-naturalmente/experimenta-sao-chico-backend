@@ -12,6 +12,8 @@ function required(name: string, fallback?: string): string {
 
 export const env = {
   port: Number(process.env.PORT ?? 8080),
+  // Se vazia, o driver usa PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE.
+  databaseUrl: process.env.DATABASE_URL ?? '',
   firebaseServiceAccount: process.env.FIREBASE_SERVICE_ACCOUNT ?? '',
   googleApplicationCredentials: process.env.GOOGLE_APPLICATION_CREDENTIALS ?? '',
   minio: {

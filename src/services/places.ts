@@ -2,9 +2,9 @@
 // Pelos termos do Google, só o place ID pode ser persistido; nota e
 // coordenadas ficam apenas em cache de memória.
 
-import { db } from '../config/firebase';
 import { env } from '../config/env';
-import { AnyMap, COLLECTIONS, Doc } from '../store';
+import { setExperiencePlaceId } from '../db/content';
+import { AnyMap, Doc } from '../store';
 
 export interface PlaceInfo {
   placeId: string;
@@ -108,10 +108,7 @@ async function resolvePlace(exp: Doc): Promise<PlaceInfo | null> {
   }
   const info = await searchPlace(exp);
   if (info) {
-    await db
-      .collection(COLLECTIONS.experiences)
-      .doc(exp.docId)
-      .set({ googlePlaceId: info.placeId }, { merge: true });
+    await setExperiencePlaceId(exp.docId, info.placeId);
   }
   return info;
 }

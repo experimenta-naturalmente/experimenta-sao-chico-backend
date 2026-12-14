@@ -8,6 +8,7 @@ import routeRoutes from './route.routes';
 import userRoutes from './user.routes';
 import uploadRoutes from './upload.routes';
 import imageRoutes from './image.routes';
+import meRoutes from './me.routes';
 
 const router = Router();
 
@@ -20,6 +21,7 @@ router.use(spotRoutes);
 router.use(eventRoutes);
 router.use(routeRoutes);
 router.use(userRoutes);
+router.use(meRoutes);
 router.use(uploadRoutes);
 router.use(imageRoutes);
 

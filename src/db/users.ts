@@ -1,0 +1,183 @@
+import { AnyMap, numericId } from '../store';
+import { query } from './pool';
+
+export interface UserRow {
+  uid: string;
+  numeric_id: number;
+  name: string;
+  email: string;
+  cpf: string;
+  phone: string;
+  has_profile_image: boolean;
+  favorite_experience_ids: number[];
+  last_location: AnyMap | null;
+  created_at: Date;
+}
+
+const USER_COLUMNS = `uid, numeric_id, name, email, cpf, phone,
+  profile_image IS NOT NULL AS has_profile_image, favorite_experience_ids,
+  last_location, created_at`;
+
+export async function getUser(uid: string): Promise<UserRow | undefined> {
+  const rows = await query<UserRow>(
+    `SELECT ${USER_COLUMNS} FROM users WHERE uid = $1`,
+    [uid],
+  );
+  return rows[0];
+}
+
+export async function getUserByNumericId(
+  id: number,
+): Promise<UserRow | undefined> {
+  const rows = await query<UserRow>(
+    `SELECT ${USER_COLUMNS} FROM users WHERE numeric_id = $1`,
+    [id],
+  );
+  return rows[0];
+}
+
+export interface UserProfilePatch {
+  name?: string;
+  email?: string;
+  cpf?: string;
+  phone?: string;
+}
+
+// Cria o usuário se não existir; campos ausentes no patch mantêm o valor atual.
+export async function upsertUserProfile(
+  uid: string,
+  patch: UserProfilePatch,
+): Promise<UserRow> {
+  const rows = await query<UserRow>(
+    `INSERT INTO users (uid, numeric_id, name, email, cpf, phone)
+     VALUES ($1, $2, COALESCE($3, ''), COALESCE($4, ''), COALESCE($5, ''), COALESCE($6, ''))
+     ON CONFLICT (uid) DO UPDATE SET
+       name = COALESCE($3, users.name),
+       email = COALESCE($4, users.email),
+       cpf = COALESCE($5, users.cpf),
+       phone = COALESCE($6, users.phone),
+       updated_at = now()
+     RETURNING ${USER_COLUMNS}`,
+    [
+      uid,
+      numericId(uid),
+      patch.name ?? null,
+      patch.email ?? null,
+      patch.cpf ?? null,
+      patch.phone ?? null,
+    ],
+  );
+  return rows[0];
+}
+
+export async function getProfileImage(
+  uid: string,
+): Promise<{ image: Buffer; type: string } | undefined> {
+  const rows = await query<{ profile_image: Buffer | null; profile_image_type: string | null }>(
+    'SELECT profile_image, profile_image_type FROM users WHERE uid = $1',
+    [uid],
+  );
+  const row = rows[0];
+  if (!row?.profile_image) return undefined;
+  return { image: row.profile_image, type: row.profile_image_type ?? 'image/jpeg' };
+}
+
+export async function setProfileImage(
+  uid: string,
+  image: Buffer,
+  type: string,
+): Promise<void> {
+  await query(
+    `INSERT INTO users (uid, numeric_id, profile_image, profile_image_type)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (uid) DO UPDATE SET
+       profile_image = $3, profile_image_type = $4, updated_at = now()`,
+    [uid, numericId(uid), image, type],
+  );
+}
+
+export async function addFavorite(uid: string, experienceId: number): Promise<number[]> {
+  const rows = await query<{ favorite_experience_ids: number[] }>(
+    `INSERT INTO users (uid, numeric_id, favorite_experience_ids)
+     VALUES ($1, $2, ARRAY[$3::integer])
+     ON CONFLICT (uid) DO UPDATE SET
+       favorite_experience_ids = CASE
+         WHEN $3 = ANY(users.favorite_experience_ids) THEN users.favorite_experience_ids
+         ELSE array_append(users.favorite_experience_ids, $3)
+       END,
+       updated_at = now()
+     RETURNING favorite_experience_ids`,
+    [uid, numericId(uid), experienceId],
+  );
+  return rows[0].favorite_experience_ids;
+}
+
+export async function removeFavorite(uid: string, experienceId: number): Promise<number[]> {
+  const rows = await query<{ favorite_experience_ids: number[] }>(
+    `UPDATE users
+        SET favorite_experience_ids = array_remove(favorite_experience_ids, $2),
+            updated_at = now()
+      WHERE uid = $1
+      RETURNING favorite_experience_ids`,
+    [uid, experienceId],
+  );
+  return rows[0]?.favorite_experience_ids ?? [];
+}
+
+export async function setLastLocation(
+  uid: string,
+  latitude: number,
+  longitude: number,
+): Promise<AnyMap> {
+  const location = { latitude, longitude, updatedAt: new Date().toISOString() };
+  await query(
+    `INSERT INTO users (uid, numeric_id, last_location)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (uid) DO UPDATE SET last_location = $3, updated_at = now()`,
+    [uid, numericId(uid), JSON.stringify(location)],
+  );
+  return location;
+}
+
+export interface PasswordResetCode {
+  codeHash: string;
+  expiresAt: Date;
+  attempts: number;
+}
+
+export async function savePasswordResetCode(
+  email: string,
+  codeHash: string,
+  expiresAt: Date,
+): Promise<void> {
+  await query(
+    `INSERT INTO password_reset_codes (email, code_hash, expires_at, attempts)
+     VALUES ($1, $2, $3, 0)
+     ON CONFLICT (email) DO UPDATE SET
+       code_hash = $2, expires_at = $3, attempts = 0, created_at = now()`,
+    [email, codeHash, expiresAt],
+  );
+}
+
+export async function getPasswordResetCode(
+  email: string,
+): Promise<PasswordResetCode | undefined> {
+  const rows = await query<{ code_hash: string; expires_at: Date; attempts: number }>(
+    'SELECT code_hash, expires_at, attempts FROM password_reset_codes WHERE email = $1',
+    [email],
+  );
+  const row = rows[0];
+  if (!row) return undefined;
+  return { codeHash: row.code_hash, expiresAt: row.expires_at, attempts: row.attempts };
+}
+
+export async function incrementPasswordResetAttempts(email: string): Promise<void> {
+  await query(
+    'UPDATE password_reset_codes SET attempts = attempts + 1 WHERE email = $1',
+    [email],
+  );
+}
+
+export async function deletePasswordResetCode(email: string): Promise<void> {
+  await query('DELETE FROM password_reset_codes WHERE email = $1', [email]);
+}

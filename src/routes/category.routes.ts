@@ -1,6 +1,6 @@
 import { Router } from 'express';
+import { listTags } from '../db/content';
 import { toCategory, toTag } from '../mappers';
-import { COLLECTIONS, listDocs } from '../store';
 import { requestContext } from './context';
 
 const router = Router();
@@ -17,11 +17,12 @@ router.get('/category', async (req, res, next) => {
 router.get('/category/:id/tags', async (req, res, next) => {
   try {
     const categoryId = Number(req.params.id);
-    const ctx = await requestContext(req);
-    const tags = (await listDocs(COLLECTIONS.tags))
-      .map((t) => toTag(t, ctx))
-      .filter((t) => t.categories.some((c) => c.categoryId === categoryId));
-    res.json(tags);
+    const [ctx, tags] = await Promise.all([requestContext(req), listTags()]);
+    res.json(
+      tags
+        .map((t) => toTag(t, ctx))
+        .filter((t) => t.categories.some((c) => c.categoryId === categoryId)),
+    );
   } catch (e) {
     next(e);
   }

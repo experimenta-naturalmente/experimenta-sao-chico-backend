@@ -1,10 +1,10 @@
 import { Router } from 'express';
-import { db } from '../config/firebase';
+import { getExperienceByNumericId, insertExperience, listExperiences } from '../db/content';
 import { AuthedRequest, requireAuth } from '../middlewares/auth';
 import { HttpError } from '../middlewares/errorHandler';
 import { experienceCategory, toSpot } from '../mappers';
 import { normalizeExperienceRegistration } from '../normalizers';
-import { COLLECTIONS, isEventCategory, listDocs, numericId } from '../store';
+import { isEventCategory, numericId } from '../store';
 import { getPlaceInfo, getPlaceInfos } from '../services/places';
 import { requestContext } from './context';
 
@@ -15,7 +15,7 @@ router.get('/spot', async (req, res, next) => {
     const { profileId } = req.query;
     const [ctx, experiences] = await Promise.all([
       requestContext(req),
-      listDocs(COLLECTIONS.experiences),
+      listExperiences(),
     ]);
     const spots = experiences
       .filter((e) => !isEventCategory(experienceCategory(e, ctx)))
@@ -33,12 +33,10 @@ router.get('/spot', async (req, res, next) => {
 
 router.get('/spot/:id', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    const [ctx, experiences] = await Promise.all([
+    const [ctx, spot] = await Promise.all([
       requestContext(req),
-      listDocs(COLLECTIONS.experiences),
+      getExperienceByNumericId(Number(req.params.id)),
     ]);
-    const spot = experiences.find((e) => numericId(e.docId) === id);
     if (!spot) {
       throw new HttpError(404, 'Spot não encontrado.');
     }
@@ -51,9 +49,10 @@ router.get('/spot/:id', async (req, res, next) => {
 router.post('/spot', requireAuth, async (req: AuthedRequest, res, next) => {
   try {
     const ctx = await requestContext(req);
-    const data = normalizeExperienceRegistration(req.body, 'spot', ctx, req.uid);
-    const ref = await db.collection(COLLECTIONS.experiences).add(data);
-    res.status(201).json(toSpot({ docId: ref.id, data }, ctx));
+    const doc = await insertExperience(
+      normalizeExperienceRegistration(req.body, 'spot', ctx, req.uid),
+    );
+    res.status(201).json(toSpot(doc, ctx));
   } catch (e) {
     next(e);
   }

@@ -5,6 +5,7 @@ import { HttpError } from '../middlewares/errorHandler';
 import { experienceCategory, toSpot } from '../mappers';
 import { normalizeExperienceRegistration } from '../normalizers';
 import { COLLECTIONS, isEventCategory, listDocs, numericId } from '../store';
+import { getPlaceInfo, getPlaceInfos } from '../services/places';
 import { requestContext } from './context';
 
 const router = Router();
@@ -23,7 +24,8 @@ router.get('/spot', async (req, res, next) => {
           profileId === undefined ||
           numericId(String(e.data.ownerId ?? '')) === Number(profileId),
       );
-    res.json(spots.map((s) => toSpot(s, ctx)));
+    const places = await getPlaceInfos(spots);
+    res.json(spots.map((s) => toSpot(s, ctx, places.get(s.docId))));
   } catch (e) {
     next(e);
   }
@@ -40,7 +42,7 @@ router.get('/spot/:id', async (req, res, next) => {
     if (!spot) {
       throw new HttpError(404, 'Spot não encontrado.');
     }
-    res.json(toSpot(spot, ctx));
+    res.json(toSpot(spot, ctx, await getPlaceInfo(spot)));
   } catch (e) {
     next(e);
   }

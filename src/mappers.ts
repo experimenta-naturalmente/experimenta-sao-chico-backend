@@ -10,6 +10,7 @@ import {
   numericId,
   refId,
 } from './store';
+import { PlaceInfo } from './services/places';
 
 function asString(v: unknown, fallback = ''): string {
   return v === null || v === undefined ? fallback : String(v);
@@ -97,7 +98,26 @@ export function experienceCategory(exp: Doc, ctx: MapContext) {
   return ctx.categories.get(refId(exp.data.categoryId ?? exp.data.category));
 }
 
-function baseExperience(exp: Doc, ctx: MapContext) {
+function asNumberOrNull(v: unknown): number | null {
+  const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''));
+  return Number.isFinite(n) ? n : null;
+}
+
+// Coordenadas cadastradas manualmente no documento têm prioridade sobre as do Google.
+function toPlaceFields(exp: Doc, place: PlaceInfo | null | undefined) {
+  const location = (exp.data.location as AnyMap | undefined) ?? {};
+  const latitude = asNumberOrNull(location.latitude);
+  const longitude = asNumberOrNull(location.longitude);
+  const hasManualLocation = latitude !== null && longitude !== null;
+  return {
+    rating: place?.rating ?? null,
+    userRatingCount: place?.userRatingCount ?? null,
+    latitude: hasManualLocation ? latitude : place?.latitude ?? null,
+    longitude: hasManualLocation ? longitude : place?.longitude ?? null,
+  };
+}
+
+function baseExperience(exp: Doc, ctx: MapContext, place?: PlaceInfo | null) {
   const data = exp.data;
   return {
     id: numericId(exp.docId),
@@ -110,12 +130,13 @@ function baseExperience(exp: Doc, ctx: MapContext) {
     category: toCategory(experienceCategory(exp, ctx)),
     tags: asArray(data.tags).map((t) => resolveTag(t, ctx)),
     attachments: toAttachments(exp, ctx),
+    ...toPlaceFields(exp, place),
   };
 }
 
-export function toSpot(exp: Doc, ctx: MapContext) {
+export function toSpot(exp: Doc, ctx: MapContext, place?: PlaceInfo | null) {
   return {
-    ...baseExperience(exp, ctx),
+    ...baseExperience(exp, ctx, place),
     openingHours: asArray(exp.data.openingHours)
       .map((o) => o as AnyMap)
       .filter((o) => o.isWorkingDay !== false)
@@ -123,10 +144,10 @@ export function toSpot(exp: Doc, ctx: MapContext) {
   };
 }
 
-export function toEvent(exp: Doc, ctx: MapContext) {
+export function toEvent(exp: Doc, ctx: MapContext, place?: PlaceInfo | null) {
   const data = exp.data;
   return {
-    ...baseExperience(exp, ctx),
+    ...baseExperience(exp, ctx, place),
     details: asString(data.details ?? data.eventDetails),
     eventStart: asString(data.eventStart),
     eventEnd: asString(data.eventEnd),

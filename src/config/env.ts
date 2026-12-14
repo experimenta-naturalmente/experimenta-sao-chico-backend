@@ -38,4 +38,7 @@ export const env = {
     fromName: process.env.SMTP_FROM_NAME ?? 'Turismo Rural',
   },
   passwordResetTtlMinutes: Number(process.env.PASSWORD_RESET_TTL_MINUTES ?? 15),
+  // Chave com a Places API (New) habilitada. Se vazia, nota e coordenadas
+  // das experiências não são retornadas.
+  googlePlacesApiKey: process.env.GOOGLE_PLACES_API_KEY ?? '',
 };

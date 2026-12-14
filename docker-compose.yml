@@ -71,6 +71,7 @@ services:
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM_NAME: ${SMTP_FROM_NAME:-Turismo Rural}
       PASSWORD_RESET_TTL_MINUTES: ${PASSWORD_RESET_TTL_MINUTES:-15}
+      GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
     volumes:
       # Arquivo criado à mão no VPS, na mesma pasta do docker-compose.yml. Nunca vai para o Git.
       - type: bind

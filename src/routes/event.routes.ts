@@ -5,6 +5,7 @@ import { HttpError } from '../middlewares/errorHandler';
 import { experienceCategory, toEvent } from '../mappers';
 import { normalizeExperienceRegistration } from '../normalizers';
 import { COLLECTIONS, isEventCategory, listDocs, numericId } from '../store';
+import { getPlaceInfo, getPlaceInfos } from '../services/places';
 import { requestContext } from './context';
 
 const router = Router();
@@ -18,7 +19,8 @@ router.get('/event', async (req, res, next) => {
     const events = experiences.filter((e) =>
       isEventCategory(experienceCategory(e, ctx)),
     );
-    res.json(events.map((e) => toEvent(e, ctx)));
+    const places = await getPlaceInfos(events);
+    res.json(events.map((e) => toEvent(e, ctx, places.get(e.docId))));
   } catch (e) {
     next(e);
   }
@@ -38,7 +40,7 @@ router.get('/event/:id', async (req, res, next) => {
     if (!event) {
       throw new HttpError(404, 'Evento não encontrado.');
     }
-    res.json(toEvent(event, ctx));
+    res.json(toEvent(event, ctx, await getPlaceInfo(event)));
   } catch (e) {
     next(e);
   }

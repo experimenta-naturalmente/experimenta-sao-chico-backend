@@ -1,4 +1,6 @@
+import { Readable } from 'stream';
 import express, { Router } from 'express';
+import { getObject } from '../config/storage';
 import { listExperiencesByOwner } from '../db/content';
 import {
   addFavorite,
@@ -68,7 +70,13 @@ router.get('/me/profile-image', async (req: AuthedRequest, res, next) => {
     }
     res.set('Content-Type', found.type);
     res.set('Cache-Control', 'private, no-cache');
-    res.send(found.image);
+    if ('image' in found) {
+      res.send(found.image);
+      return;
+    }
+    const obj = await getObject(found.key);
+    if (obj.ContentLength !== undefined) res.set('Content-Length', String(obj.ContentLength));
+    (obj.Body as Readable).on('error', next).pipe(res);
   } catch (e) {
     next(e);
   }

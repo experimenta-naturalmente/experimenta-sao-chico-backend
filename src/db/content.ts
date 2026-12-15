@@ -4,7 +4,9 @@
 
 import crypto from 'crypto';
 import { QueryResultRow } from 'pg';
+import { fileUrl, legacyStoragePrefix } from '../config/storage';
 import { HttpError } from '../middlewares/errorHandler';
+import { hasInlineImage, storeInlineAttachments } from '../services/images';
 import { AnyMap, Category, Doc, numericId } from '../store';
 import { query } from './pool';
 
@@ -307,16 +309,61 @@ async function updateDoc<R extends QueryResultRow>(
   return rows[0];
 }
 
+async function withStoredImages(fields: AnyMap): Promise<AnyMap> {
+  if (!hasInlineImage(fields.attachments)) return fields;
+  return { ...fields, attachments: await storeInlineAttachments(fields.attachments) };
+}
+
 export async function createExperienceDoc(fields: AnyMap): Promise<Doc> {
-  const row = await insertDoc<ExperienceRow>('experiences', EXPERIENCE_COLUMNS, fields, EXPERIENCE_FIELDS);
+  const row = await insertDoc<ExperienceRow>(
+    'experiences', EXPERIENCE_COLUMNS, await withStoredImages(fields), EXPERIENCE_FIELDS,
+  );
   return experienceToDoc(row);
 }
 
 export async function updateExperienceDoc(docId: string, fields: AnyMap): Promise<Doc | undefined> {
   const row = await updateDoc<ExperienceRow>(
-    'experiences', EXPERIENCE_COLUMNS, docId, fields, EXPERIENCE_FIELDS,
+    'experiences', EXPERIENCE_COLUMNS, docId, await withStoredImages(fields), EXPERIENCE_FIELDS,
   );
   return row ? experienceToDoc(row) : undefined;
+}
+
+// Migração idempotente das imagens antigas: base64 no banco vai para o Garage
+// e links do endpoint web do Garage passam a apontar para a API.
+export async function migrateStoredImages(): Promise<{ experiences: number; routes: number }> {
+  const legacy = legacyStoragePrefix();
+  const files = fileUrl('');
+
+  const rewrittenExperiences = await query<{ id: string }>(
+    `UPDATE experiences
+        SET attachments = replace(attachments::text, $1, $2)::jsonb, updated_at = now()
+      WHERE strpos(attachments::text, $1) > 0
+      RETURNING id`,
+    [legacy, files],
+  );
+  const rewrittenRoutes = await query(
+    `UPDATE routes
+        SET cover_image = $2 || substr(cover_image, length($1) + 1), updated_at = now()
+      WHERE strpos(cover_image, $1) = 1
+      RETURNING id`,
+    [legacy, files],
+  );
+
+  const inline = await query<{ id: string; attachments: unknown[] }>(
+    `SELECT id, attachments FROM experiences WHERE strpos(attachments::text, '"data:') > 0`,
+  );
+  for (const row of inline) {
+    const attachments = await storeInlineAttachments(row.attachments);
+    await query(
+      'UPDATE experiences SET attachments = $2::jsonb, updated_at = now() WHERE id = $1',
+      [row.id, JSON.stringify(attachments)],
+    );
+  }
+
+  return {
+    experiences: new Set([...rewrittenExperiences, ...inline].map((r) => r.id)).size,
+    routes: rewrittenRoutes.length,
+  };
 }
 
 export async function deleteExperienceDoc(docId: string): Promise<boolean> {

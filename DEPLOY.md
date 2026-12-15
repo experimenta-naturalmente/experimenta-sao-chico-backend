@@ -114,4 +114,4 @@ curl -F "file=@foto.jpg" -H "Authorization: Bearer <ID_TOKEN>" \
   https://api.experimentasaochico.com.br/upload
 ```
 
-A URL retornada pelo upload deve começar com `https://minio.experimentasaochico.com.br/<bucket>/uploads/...` e abrir no navegador.
+A URL retornada pelo upload deve começar com `https://api.experimentasaochico.com.br/files/uploads/...` e abrir no navegador (a API lê o arquivo do Garage).

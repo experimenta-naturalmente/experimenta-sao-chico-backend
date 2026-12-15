@@ -85,6 +85,8 @@ CREATE TABLE IF NOT EXISTS users (
   created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at               TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Chave da foto no Garage. profile_image (BYTEA) só resta de dados ainda não migrados.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image_key TEXT;
 
 CREATE TABLE IF NOT EXISTS password_reset_codes (
   email       TEXT PRIMARY KEY,

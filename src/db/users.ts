@@ -1,3 +1,4 @@
+import { deleteObject, PROFILES_PREFIX, putObject } from '../config/storage';
 import { AnyMap, numericId } from '../store';
 import { query } from './pool';
 
@@ -17,7 +18,7 @@ export interface UserRow {
 
 // isAdmin veio do Firestore e fica em `extra`; só é alterado direto no banco.
 const USER_COLUMNS = `uid, numeric_id, name, email, cpf, phone,
-  profile_image IS NOT NULL AS has_profile_image,
+  (profile_image_key IS NOT NULL OR profile_image IS NOT NULL) AS has_profile_image,
   COALESCE(extra->>'isAdmin', '') IN ('true', '1') AS is_admin,
   favorite_experience_ids, last_location, created_at`;
 
@@ -73,16 +74,29 @@ export async function upsertUserProfile(
   return rows[0];
 }
 
-export async function getProfileImage(
-  uid: string,
-): Promise<{ image: Buffer; type: string } | undefined> {
-  const rows = await query<{ profile_image: Buffer | null; profile_image_type: string | null }>(
-    'SELECT profile_image, profile_image_type FROM users WHERE uid = $1',
+export type ProfileImage =
+  | { key: string; type: string }
+  | { image: Buffer; type: string };
+
+export async function getProfileImage(uid: string): Promise<ProfileImage | undefined> {
+  const rows = await query<{
+    profile_image_key: string | null;
+    profile_image: Buffer | null;
+    profile_image_type: string | null;
+  }>(
+    'SELECT profile_image_key, profile_image, profile_image_type FROM users WHERE uid = $1',
     [uid],
   );
   const row = rows[0];
-  if (!row?.profile_image) return undefined;
-  return { image: row.profile_image, type: row.profile_image_type ?? 'image/jpeg' };
+  const type = row?.profile_image_type ?? 'image/jpeg';
+  if (row?.profile_image_key) return { key: row.profile_image_key, type };
+  if (row?.profile_image) return { image: row.profile_image, type };
+  return undefined;
+}
+
+async function storeProfileImage(uid: string, image: Buffer, type: string): Promise<string> {
+  const ext = type.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg';
+  return putObject(PROFILES_PREFIX, image, `${uid}.${ext}`, type);
 }
 
 export async function setProfileImage(
@@ -90,13 +104,40 @@ export async function setProfileImage(
   image: Buffer,
   type: string,
 ): Promise<void> {
-  await query(
-    `INSERT INTO users (uid, numeric_id, profile_image, profile_image_type)
+  const key = await storeProfileImage(uid, image, type);
+  const previous = await query<{ old_key: string | null }>(
+    `WITH old AS (SELECT profile_image_key FROM users WHERE uid = $1)
+     INSERT INTO users (uid, numeric_id, profile_image_key, profile_image_type)
      VALUES ($1, $2, $3, $4)
      ON CONFLICT (uid) DO UPDATE SET
-       profile_image = $3, profile_image_type = $4, updated_at = now()`,
-    [uid, numericId(uid), image, type],
+       profile_image_key = $3, profile_image = NULL, profile_image_type = $4, updated_at = now()
+     RETURNING (SELECT profile_image_key FROM old) AS old_key`,
+    [uid, numericId(uid), key, type],
   );
+  const oldKey = previous[0]?.old_key;
+  if (oldKey && oldKey !== key) {
+    await deleteObject(oldKey).catch((e) =>
+      console.warn(`Falha ao apagar foto antiga ${oldKey}`, e),
+    );
+  }
+}
+
+// Fotos ainda gravadas no Postgres (BYTEA) vão para o Garage. Idempotente.
+export async function migrateProfileImages(): Promise<number> {
+  const rows = await query<{ uid: string; profile_image: Buffer; profile_image_type: string | null }>(
+    `SELECT uid, profile_image, profile_image_type FROM users
+      WHERE profile_image IS NOT NULL AND profile_image_key IS NULL`,
+  );
+  for (const row of rows) {
+    const type = row.profile_image_type ?? 'image/jpeg';
+    const key = await storeProfileImage(row.uid, row.profile_image, type);
+    await query(
+      `UPDATE users SET profile_image_key = $2, profile_image = NULL, updated_at = now()
+        WHERE uid = $1`,
+      [row.uid, key],
+    );
+  }
+  return rows.length;
 }
 
 export async function addFavorite(uid: string, experienceId: number): Promise<number[]> {

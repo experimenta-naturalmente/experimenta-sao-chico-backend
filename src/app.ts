@@ -15,7 +15,8 @@ export function createApp() {
     }),
   );
 
-  // O painel web envia as imagens das experiências em base64 dentro do JSON.
+  // O painel web envia as imagens das experiências em base64 dentro do JSON;
+  // elas são gravadas no Garage antes de ir para o banco.
   app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: true }));
 

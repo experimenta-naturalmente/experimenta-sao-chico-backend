@@ -171,22 +171,26 @@ export function toRoute(route: Doc, experiences: Doc[], ctx: MapContext) {
     .map((i) => i as AnyMap)
     .sort((a, b) => asInt(a.order ?? a.orderIndex) - asInt(b.order ?? b.orderIndex));
 
+  const routeExperiences = items.map((item, index) => {
+    const exp = findRouteExperience(item, experiences);
+    const image = exp ? toAttachments(exp, ctx)[0]?.url ?? '' : '';
+    return {
+      routeExperienceId: index + 1,
+      experienceId: exp ? numericId(exp.docId) : asInt(item.id),
+      title: asString(item.name ?? item.title ?? exp?.data.name),
+      description: asString(exp?.data.description),
+      orderIndex: asInt(item.order ?? item.orderIndex, index + 1),
+      image,
+    };
+  });
+
   return {
     id: numericId(route.docId),
     name: asString(route.data.name),
     description: asString(route.data.description),
-    experiences: items.map((item, index) => {
-      const exp = findRouteExperience(item, experiences);
-      const image = exp ? toAttachments(exp, ctx)[0]?.url ?? '' : '';
-      return {
-        routeExperienceId: index + 1,
-        experienceId: exp ? numericId(exp.docId) : asInt(item.id),
-        title: asString(item.name ?? item.title ?? exp?.data.name),
-        description: asString(exp?.data.description),
-        orderIndex: asInt(item.order ?? item.orderIndex, index + 1),
-        image,
-      };
-    }),
+    // Sem capa cadastrada, usa a imagem da primeira parada.
+    coverImage: asString(route.data.coverImage) || (routeExperiences[0]?.image ?? ''),
+    experiences: routeExperiences,
   };
 }
 

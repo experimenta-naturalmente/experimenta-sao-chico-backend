@@ -52,6 +52,7 @@ interface RouteRow {
   is_loop: boolean;
   experience_list: unknown[];
   opening_hours: unknown[];
+  cover_image: string | null;
   extra: AnyMap;
   created_at: Date;
 }
@@ -218,6 +219,7 @@ const ROUTE_FIELDS: FieldSpec = {
   isLoop: ['is_loop', 'bool'],
   experienceList: ['experience_list', 'jsonArray'],
   openingHours: ['opening_hours', 'jsonArray'],
+  coverImage: ['cover_image', 'textOrNull'],
 };
 
 function toColumnValue(field: string, value: unknown, kind: FieldKind): unknown {
@@ -345,7 +347,7 @@ function routeToDoc(r: RouteRow): Doc {
     docId: r.id,
     data: {
       ...r.extra,
-      ...withoutNulls({ ownerId: r.owner_id }),
+      ...withoutNulls({ ownerId: r.owner_id, coverImage: r.cover_image }),
       name: r.name,
       description: r.description,
       isLoop: r.is_loop,
@@ -357,7 +359,7 @@ function routeToDoc(r: RouteRow): Doc {
 }
 
 const ROUTE_COLUMNS = `id, owner_id, name, description, is_loop, experience_list,
-  opening_hours, extra, created_at`;
+  opening_hours, cover_image, extra, created_at`;
 
 export async function listRoutes(): Promise<Doc[]> {
   const rows = await query<RouteRow>(

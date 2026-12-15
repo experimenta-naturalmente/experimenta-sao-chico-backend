@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS routes (
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE routes ADD COLUMN IF NOT EXISTS cover_image TEXT;
 
 CREATE TABLE IF NOT EXISTS users (
   uid                      TEXT PRIMARY KEY,
